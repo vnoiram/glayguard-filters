@@ -1,0 +1,17 @@
+# Microsoft telemetry
+||*telemetry*.microsoft.com*^
+||*telemetry*.appex.bing.net^
+||*vortex*.data.microsoft.com^
+||choice.microsoft.com*^
+||watson.microsoft.com^
+||watson.live.com^
+||ads*.msn.com.*
+||vo.msecnd.net^
+||i1.services.social.microsoft.com*^
+||spynet*.microsoft.com^
+||compatexchange.cloudapp.net^
+||statsfe2.update.microsoft.com.akadns.net^
+||sls.update.microsoft.com.akadns.net^
+||diagnostics.support.microsoft.com^
+||feedback.windows.com^
+||data.microsoft.com^
