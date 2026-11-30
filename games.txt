@@ -1,8 +1,26 @@
 # Game price comparison
 ||allkeyshop.com^
+||cdkeyit.it^
+||cdkeynl.nl^
 ||cdkeyprices.jp^
+||cdkeypt.pt^
+||clavecd.es^
+||dlcompare.co.uk^
 ||dlcompare.com^
+||dlcompare.de^
+||dlcompare.es^
+||dlcompare.fr^
+||dlcompare.in^
+||dlcompare.it^
+||dlcompare.nl^
+||dlcompare.pl^
+||dlcompare.pt^
+||dlcompare.ru^
+||dlcompare.se^
+||dlcompare.vn^
 ||gemutoku.com^
+||goclecd.fr^
+||keyforsteam.de^
 ||keysforgames.jp^
 # Game key resellers
 ||allyouplay.com^

@@ -1,6 +1,6 @@
 ! Title: glayguard-filters (all)
 ! Sources: admalware.txt adregex.txt fakenews.txt gambling.txt games.txt porn.txt social.txt telemetry.txt
-! Generated: 2026-11-30T17:08:45Z
+! Generated: 2026-11-30T17:12:37Z
 ||cadmus2.script.ac^
 ||sonar.script.ac^
 ||sonar-blank.script.ac^
@@ -78611,9 +78611,27 @@
 ||vb88.zone^
 ||betpawa.co.zw^
 ||allkeyshop.com^
+||cdkeyit.it^
+||cdkeynl.nl^
 ||cdkeyprices.jp^
+||cdkeypt.pt^
+||clavecd.es^
+||dlcompare.co.uk^
 ||dlcompare.com^
+||dlcompare.de^
+||dlcompare.es^
+||dlcompare.fr^
+||dlcompare.in^
+||dlcompare.it^
+||dlcompare.nl^
+||dlcompare.pl^
+||dlcompare.pt^
+||dlcompare.ru^
+||dlcompare.se^
+||dlcompare.vn^
 ||gemutoku.com^
+||goclecd.fr^
+||keyforsteam.de^
 ||keysforgames.jp^
 ||allyouplay.com^
 ||cdkeys.com^
