@@ -1,0 +1,5 @@
+# Keep all-filters.txt in sync with the category lists on every commit.
+pre-commit:
+  commands:
+    build-all-filters:
+      run: ./build.sh && git add -- all-filters.txt
