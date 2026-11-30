@@ -23,7 +23,7 @@ AdGuard Home 向けの個人用 DNS フィルタリストです。
 
 使いたいリストの URL を、AdGuard Home の「フィルタ」→「DNS ブロックリスト」に追加してください。
 
-各リストは GitHub Pages で配信しています（`master` への push のたびに GitHub Actions で自動更新）。
+各リストは GitHub Pages（`master` ブランチのルート）で配信しています。
 
 ```
 https://<owner>.github.io/glayguard-filters/all-filters.txt
@@ -31,13 +31,12 @@ https://<owner>.github.io/glayguard-filters/games.txt
 ...
 ```
 
-一覧ページは `https://<owner>.github.io/glayguard-filters/` です。
-
 ## 結合リストの生成
 
 ```sh
-./build.sh            # all-filters.txt を生成
+./build.sh            # all-filters.txt を生成（ルールに変化がなければ更新しない）
 ./build.sh -o out.txt # 出力先を指定
+./publish.sh          # 生成 → 差分があればコミット → push
 ```
 
 リポジトリ直下の `*.txt` をすべて結合し、コメント行と重複ルールを取り除きます。カテゴリを追加・更新したら、再生成してください。

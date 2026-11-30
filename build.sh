@@ -42,6 +42,13 @@ trap 'rm -f "$tmp"' EXIT
     | awk '!seen[$0]++'
 } > "$tmp"
 
+# Keep the existing file (and its timestamp) when only the Generated line differs.
+strip_generated() { grep -v '^! Generated:' "$1"; }
+if [[ -f "$output" ]] && cmp -s <(strip_generated "$tmp") <(strip_generated "$output"); then
+  echo "$output is up to date" >&2
+  exit 0
+fi
+
 chmod 644 "$tmp"
 mv "$tmp" "$output"
 trap - EXIT
