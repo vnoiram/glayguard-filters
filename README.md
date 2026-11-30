@@ -9,11 +9,14 @@ AdGuard Home 向けの個人用 DNS フィルタリストです。
 | ファイル | 内容 |
 |---|---|
 | `admalware.txt` | 広告・マルウェア |
+| `coinminer.txt` | 仮想通貨マイニング（追加カテゴリ） |
 | `adregex.txt` | 正規表現による広告・トラッキングのブロック |
 | `fakenews.txt` | フェイクニュース |
 | `games.txt` | ゲームキー販売サイト・価格比較サイト（追加カテゴリ） |
 | `gambling.txt` | ギャンブル |
+| `phishing.txt` | IP ロガー・フィッシング・偽装ドメイン（追加カテゴリ） |
 | `porn.txt` | アダルト |
+| `shock.txt` | ショッキングな内容のサイト（追加カテゴリ） |
 | `social.txt` | SNS |
 | `telemetry.txt` | OS・アプリのテレメトリ（追加カテゴリ） |
 | `all-filters.txt` | 上記すべてを結合・重複除去したもの（`build.sh` で生成） |
@@ -32,7 +35,8 @@ AdGuard Home 向けの個人用 DNS フィルタリストです。
 ## ベースからの変更点
 
 - 個人的に必要なルールを各カテゴリに追加
-- 新しいカテゴリとして `telemetry.txt`・`games.txt` を追加
+- 新しいカテゴリとして `telemetry.txt`・`games.txt`・`coinminer.txt`・`phishing.txt`・`shock.txt` を追加
+- [6unsatiable/HOSTS-File-List](https://github.com/6unsatiable/HOSTS-File-List) の一部リストを AdGuard 形式に変換して取り込み（DNS では効かないパス指定ルールや、通常の利用を止めてしまうドメインは除外）
 - ベースにあった `user-defined.txt` は廃止し、中身を各カテゴリに振り分け
 
 ## 注意
@@ -47,6 +51,7 @@ AdGuard Home 向けの個人用 DNS フィルタリストです。
 - [StevenBlack/hosts](https://github.com/StevenBlack/hosts)
 - [Schakal's HOSTS file](https://schakal.ru/hosts/alive_hosts.txt)
 - [mmotti](https://github.com/mmotti)：正規表現フィルタ
+- [6unsatiable/HOSTS-File-List](https://github.com/6unsatiable/HOSTS-File-List)：coinminer / phishing / shock ほか
 
 ## ライセンス
 
