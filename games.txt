@@ -1,18 +1,37 @@
 # Game price comparison
+||allkeyshop.com^
+||cdkeyprices.jp^
+||dlcompare.com^
+||gemutoku.com^
 ||keysforgames.jp^
 # Game key resellers
+||allyouplay.com^
 ||cdkeys.com^
 ||cjs-cdkeys.com^
 ||difmark.com^
 ||driffle.com^
 ||eneba.com^
+||eww.gg^
 ||g2a.com^
 ||gameboost.com^
+||gamerall.com^
 ||gameseal.com^
 ||gamesplanet.com^
+||gamivo.com^
+||greenmangaming.com^
+||hrkgame.com^
 ||instant-gaming.com^
 ||k4g.com^
 ||key4games.com^
+||keycense.com^
 ||kinguin.net^
+||ldshop.gg^
 ||loaded.com^
+||lootbar.com^
+||lootbar.gg^
+||mmoga.com^
+||mmoga.de^
+||mmoga.net^
+||premiumcdkeys.com^
 ||wyrel.com^
+||yuplay.com^
