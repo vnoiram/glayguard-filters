@@ -1,6 +1,6 @@
 ! Title: glayguard-filters (all)
-! Sources: admalware.txt adregex.txt fakenews.txt gambling.txt porn.txt social.txt telemetry.txt
-! Generated: 2026-11-30T16:55:51Z
+! Sources: admalware.txt adregex.txt fakenews.txt gambling.txt games.txt porn.txt social.txt telemetry.txt
+! Generated: 2026-11-30T16:58:55Z
 ||cadmus2.script.ac^
 ||sonar.script.ac^
 ||sonar-blank.script.ac^
@@ -78610,6 +78610,21 @@
 ||tx88.zone^
 ||vb88.zone^
 ||betpawa.co.zw^
+||keysforgames.jp^
+||cdkeys.com^
+||cjs-cdkeys.com^
+||difmark.com^
+||eneba.com^
+||g2a.com^
+||gameboost.com^
+||gameseal.com^
+||gamesplanet.com^
+||instant-gaming.com^
+||k4g.com^
+||key4games.com^
+||kinguin.net^
+||loaded.com^
+||wyrel.com^
 ||camcaps.ac^
 ||cin.ac^
 ||javhdz.ac^

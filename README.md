@@ -11,6 +11,7 @@ AdGuard Home 向けの個人用 DNS フィルタリストです。
 | `admalware.txt` | 広告・マルウェア |
 | `adregex.txt` | 正規表現による広告・トラッキングのブロック |
 | `fakenews.txt` | フェイクニュース |
+| `games.txt` | ゲームキー販売サイト・価格比較サイト（追加カテゴリ） |
 | `gambling.txt` | ギャンブル |
 | `porn.txt` | アダルト |
 | `social.txt` | SNS |
@@ -31,7 +32,7 @@ AdGuard Home 向けの個人用 DNS フィルタリストです。
 ## ベースからの変更点
 
 - 個人的に必要なルールを各カテゴリに追加
-- 新しいカテゴリとして `telemetry.txt` を追加
+- 新しいカテゴリとして `telemetry.txt`・`games.txt` を追加
 - ベースにあった `user-defined.txt` は廃止し、中身を各カテゴリに振り分け
 
 ## 注意
