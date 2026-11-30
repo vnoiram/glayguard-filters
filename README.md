@@ -21,7 +21,17 @@ AdGuard Home 向けの個人用 DNS フィルタリストです。
 | `telemetry.txt` | OS・アプリのテレメトリ（追加カテゴリ） |
 | `all-filters.txt` | 上記すべてを結合・重複除去したもの（`build.sh` で生成） |
 
-使いたいリストの raw URL を、AdGuard Home の「フィルタ」→「DNS ブロックリスト」に追加してください。
+使いたいリストの URL を、AdGuard Home の「フィルタ」→「DNS ブロックリスト」に追加してください。
+
+各リストは GitHub Pages で配信しています（`master` への push のたびに GitHub Actions で自動更新）。
+
+```
+https://<owner>.github.io/glayguard-filters/all-filters.txt
+https://<owner>.github.io/glayguard-filters/games.txt
+...
+```
+
+一覧ページは `https://<owner>.github.io/glayguard-filters/` です。
 
 ## 結合リストの生成
 
