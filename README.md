@@ -15,8 +15,18 @@ AdGuard Home 向けの個人用 DNS フィルタリストです。
 | `porn.txt` | アダルト |
 | `social.txt` | SNS |
 | `telemetry.txt` | OS・アプリのテレメトリ（追加カテゴリ） |
+| `all-filters.txt` | 上記すべてを結合・重複除去したもの（`build.sh` で生成） |
 
 使いたいリストの raw URL を、AdGuard Home の「フィルタ」→「DNS ブロックリスト」に追加してください。
+
+## 結合リストの生成
+
+```sh
+./build.sh            # all-filters.txt を生成
+./build.sh -o out.txt # 出力先を指定
+```
+
+リポジトリ直下の `*.txt` をすべて結合し、コメント行と重複ルールを取り除きます。カテゴリを追加・更新したら、再生成してください。
 
 ## ベースからの変更点
 
