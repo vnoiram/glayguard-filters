@@ -1,6 +1,6 @@
 ! Title: glayguard-filters (all)
 ! Sources: admalware.txt adregex.txt coinminer.txt fakenews.txt gambling.txt games.txt phishing.txt porn.txt shock.txt telemetry.txt
-! Generated: 2026-11-30T17:58:50Z
+! Generated: 2026-12-01T06:39:43Z
 ||cadmus2.script.ac^
 ||sonar.script.ac^
 ||sonar-blank.script.ac^
@@ -49784,7 +49784,6 @@
 ||api.ranking.rakuten.co.jp^
 ||shopapi.ranking.rakuten.co.jp^
 ||secure.rat.rakuten.co.jp^
-||rd.rakuten.co.jp^
 ||s-cdn.rmp.rakuten.co.jp^
 ||s-evt.rmp.rakuten.co.jp^
 ||ashiato.travel.rakuten.co.jp^
