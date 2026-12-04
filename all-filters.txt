@@ -1,6 +1,6 @@
 ! Title: glayguard-filters (all)
 ! Sources: admalware.txt adregex.txt coinminer.txt fakenews.txt gambling.txt games.txt phishing.txt porn.txt shock.txt telemetry.txt
-! Generated: 2026-12-01T06:39:43Z
+! Generated: 2026-12-04T15:33:47Z
 ||cadmus2.script.ac^
 ||sonar.script.ac^
 ||sonar-blank.script.ac^
@@ -83304,7 +83304,6 @@
 ||gamesplanet.com^
 ||gamivo.com^
 ||gg.deals^
-||greenmangaming.com^
 ||hrkgame.com^
 ||instant-gaming.com^
 ||k4g.com^
