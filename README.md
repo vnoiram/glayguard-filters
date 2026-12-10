@@ -41,6 +41,22 @@ https://<owner>.github.io/glayguard-filters/games.txt
 
 リポジトリ直下の `*.txt` をすべて結合し、コメント行と重複ルールを取り除きます。カテゴリを追加・更新したら、再生成してください。
 
+## 最近追加されたホストを取り込む
+
+Linux・macOS・WSL など、Python 3.9 以降、Bash、Git 2.31 以降が使える環境で実行してください。
+
+```sh
+./update-hosts.py                # 直近7日間の候補を確認
+./update-hosts.py --days 3       # 直近3日間の候補を確認
+./update-hosts.py --publish      # 追記 → ビルド → コミット → push
+```
+
+公開 DNS リストの現在と指定日数前のスナップショットを比較し、その期間に上流リストへ追加され、現在も掲載されているホストを探します。候補自体への接続は行わず、元リストのカテゴリに従って Ads・Malware を `admalware.txt`、Adult を `porn.txt`、Gambling を `gambling.txt`、Shock を `shock.txt` に振り分けます。結果は「ファイル名・ホスト名・出典」のタブ区切りです。 [ShadowWhisperer/BlockLists（Unlicense）](https://github.com/ShadowWhisperer/BlockLists)
+
+既存の単純なブロックルール（`||example.com^`）でカバー済みのホストや、単純な許可ルール（`@@||example.com^`）と競合する候補は除外します。追記候補から外したいホストは、カテゴリファイルに `# update-hosts-ignore: example.com` と記録できます。
+
+`--publish` は、追跡済みファイルに変更がなく、現在のブランチが公開先（既定は `origin`、`--remote` で指定可）の同名ブランチと一致している場合に実行できます。ビルド成功後にカテゴリと `all-filters.txt` を同じコミットにまとめます。候補が0件の場合はそのまま終了します。コミット後に push が失敗した場合は、原因を解消して `git push <remote> HEAD:<branch>` を再実行してください。
+
 ## ベースからの変更点
 
 - 個人的に必要なルールを各カテゴリに追加
