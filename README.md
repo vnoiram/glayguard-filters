@@ -48,6 +48,7 @@ Linux・macOS・WSL など、Python 3.9 以降、Bash、Git 2.31 以降が使え
 ```sh
 ./update-hosts.py                                  # カテゴリ別の件数と要確認候補を表示
 ./update-hosts.py --focus broad                     # 子ホストに影響する候補を確認
+./update-hosts.py --review                          # Web 評価を対話で確認
 ./update-hosts.py --category admalware --publish    # 広告・マルウェアを対話で選んで公開
 ./update-hosts.py --days 3 --tsv                    # 全候補をタブ区切りで出力
 ```
@@ -59,6 +60,8 @@ Linux・macOS・WSL など、Python 3.9 以降、Bash、Git 2.31 以降が使え
 既存の単純なブロックルールでカバー済みのホストや、単純な許可ルール（`@@||example.com^`）と競合する候補は除外します。追記候補から外したいホストは、カテゴリファイルに `# update-hosts-ignore: example.com` と記録できます。
 
 `--publish` は候補を10件ずつ表示します。番号を入力して選択・解除し、Enter で次へ、`b` で前へ、`f` で選択内容の確認に進みます。`q` で中止できます。最後に `y` と入力すると、選んだホストを追記し、ビルド、コミット、push まで実行します。
+
+`--review` と `--publish` の候補画面で `v 1` のように入力すると、指定した候補の VirusTotal レポートを参照できます。環境変数 `VIRUSTOTAL_API_KEY` が設定されていれば、悪性・要注意・未検出などの検査内訳、コミュニティ評価（投票に基づくスコア）、最終検査日時を端末に表示します。キーが未設定の場合は、ブラウザ用のレポート URL を表示します。VirusTotal への API 照会は、指定した候補だけが対象です。照会したドメインは VirusTotal の公開データに含まれる場合があります。値は脅威レピュテーションの判断材料として使い、採用するかどうかは画面で選びます。 [VirusTotal のドメインレポート](https://docs.virustotal.com/reference/domain-info)
 
 公開時は追跡済みファイルに変更がなく、現在のブランチが公開先（既定は `origin`、`--remote` で指定可）の同名ブランチと一致している必要があります。ビルド成功後にカテゴリと `all-filters.txt` を同じコミットにまとめます。コミット後に push が失敗した場合は、原因を解消して `git push <remote> HEAD:<branch>` を再実行してください。
 

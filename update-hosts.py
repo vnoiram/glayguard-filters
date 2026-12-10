@@ -4,6 +4,7 @@
 import argparse
 import fcntl
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -11,6 +12,7 @@ import sys
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from http.client import HTTPException, HTTPSConnection
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import urlencode
@@ -33,6 +35,7 @@ CATEGORIES = {
 }
 MERGED = "all-filters.txt"
 PAGE_SIZE = 10
+VIRUSTOTAL_HOST = "www.virustotal.com"
 LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
 SIMPLE_RULE = re.compile(r"(@@)?\|\|([^\s]+?)\^")
 IGNORE_PREFIX = "# update-hosts-ignore:"
@@ -228,9 +231,11 @@ def candidate_summary(candidate):
     return " | ".join(flags)
 
 
-def show_candidate(candidate, number=None, *, selected=False, output=None):
-    mark = "x" if selected else " "
-    prefix = f"{number:>4}. [{mark}] " if number is not None else "  "
+def show_candidate(candidate, number=None, *, selected=None, output=None):
+    prefix = f"{number:>4}. " if number is not None else "  "
+    if selected is not None:
+        mark = "x" if selected else " "
+        prefix += f"[{mark}] "
     print(f"{prefix}{candidate.host} → {candidate.target}", file=output)
     print(f"      {candidate_summary(candidate)}", file=output)
     if candidate.existing_children:
@@ -268,41 +273,124 @@ def show_overview(candidates, days, latest, *, preview):
         file=output,
     )
     if preview:
-        print("各カテゴリ最大3件を表示。全件は --tsv、対話で選ぶには --publish。")
+        print("各カテゴリ最大3件を表示。全件は --tsv、Web 評価を調べるには --review。")
 
 
-def review(candidates):
+def virustotal_score(host, api_key):
+    connection = HTTPSConnection(VIRUSTOTAL_HOST, timeout=15)
+    try:
+        connection.request(
+            "GET", f"/api/v3/domains/{host}", headers={"x-apikey": api_key}
+        )
+        response = connection.getresponse()
+        if response.status == 404:
+            return ("レポート未登録",)
+        if response.status == 429:
+            raise RuntimeError("API の利用上限に達しました。")
+        if response.status in (401, 403):
+            raise RuntimeError("API キーまたはアクセス権を確認してください。")
+        if response.status != 200:
+            raise RuntimeError(
+                f"レポートを取得できませんでした（HTTP {response.status}）。"
+            )
+        attributes = json.load(response)["data"]["attributes"]
+        if not isinstance(attributes, dict):
+            raise TypeError("invalid domain attributes")
+    except (OSError, HTTPException, ValueError, TypeError, KeyError) as error:
+        raise RuntimeError("レポートの通信または読み取りに失敗しました。") from error
+    finally:
+        connection.close()
+
+    stats = attributes.get("last_analysis_stats")
+    stats = stats if isinstance(stats, dict) else {}
+    results = []
+    for key, label in (
+        ("malicious", "悪性"),
+        ("suspicious", "要注意"),
+        ("harmless", "無害"),
+        ("undetected", "未検出"),
+        ("timeout", "タイムアウト"),
+    ):
+        count = stats.get(key)
+        if type(count) is int and count >= 0:
+            results.append(f"{label} {count}")
+    timestamp = attributes.get("last_analysis_date")
+    try:
+        analysed = datetime.fromtimestamp(timestamp, timezone.utc).strftime(
+            "%Y-%m-%d %H:%M UTC"
+        )
+    except (TypeError, ValueError, OverflowError, OSError):
+        analysed = "不明"
+    reputation = attributes.get("reputation")
+    score = f"{reputation:+d}" if type(reputation) is int else "不明"
+    return (
+        "検査内訳  " + (" / ".join(results) if results else "報告なし"),
+        f"コミュニティ評価 {score} / 最終検査 {analysed}",
+    )
+
+
+def review(candidates, *, for_publish=True):
     selected = set()
+    scores = {}
+    report_links = set()
+    api_key = os.environ.get("VIRUSTOTAL_API_KEY", "").strip()
+    notice = ""
     page = 0
     total_pages = (len(candidates) + PAGE_SIZE - 1) // PAGE_SIZE
     while True:
         start = page * PAGE_SIZE
         end = min(start + PAGE_SIZE, len(candidates))
-        print(
-            f"\n[{page + 1}/{total_pages} ページ] 選択済み {len(selected)} 件",
-            file=sys.stderr,
-        )
+        page_title = f"[{page + 1}/{total_pages} ページ]"
+        if for_publish:
+            page_title += f" 選択済み {len(selected)} 件"
+        print(f"\n{page_title}", file=sys.stderr)
         for index in range(start, end):
             show_candidate(
                 candidates[index],
                 index + 1,
-                selected=index in selected,
+                selected=(index in selected) if for_publish else None,
                 output=sys.stderr,
             )
-        print(
-            "番号を空白で区切って選択・解除 / Enter 次へ / b 前へ / f 選択確認 / q 中止",
-            file=sys.stderr,
-        )
+            if index in report_links:
+                host = candidates[index].host
+                for line in scores.get(host, ()):
+                    print(f"      VirusTotal  {line}", file=sys.stderr)
+                print(
+                    f"      https://{VIRUSTOTAL_HOST}/gui/domain/{host}",
+                    file=sys.stderr,
+                )
+        if notice:
+            print(notice, file=sys.stderr)
+            notice = ""
+        commands = "v 番号 Web評価 / Enter 次へ / b 前へ / q 終了"
+        if for_publish:
+            commands += " / 番号 選択・解除 / f 選択確認"
+        print(commands, file=sys.stderr)
         action = input().strip().lower()
+        if match := re.fullmatch(r"v\s+([0-9]{1,9})", action):
+            index = int(match[1]) - 1
+            if not start <= index < end:
+                notice = "表示中の番号を入力してください。"
+                continue
+            host = candidates[index].host
+            report_links.add(index)
+            if not api_key:
+                notice = "VIRUSTOTAL_API_KEY が未設定です。表示した Web レポートで確認できます。"
+            elif host not in scores:
+                try:
+                    scores[host] = virustotal_score(host, api_key)
+                except RuntimeError as error:
+                    notice = f"VirusTotal  {error}"
+            continue
         if action == "q":
             return []
-        if action == "f":
+        if action == "f" and for_publish:
             break
         if action == "b":
             page = max(0, page - 1)
         elif not action:
             page = min(total_pages - 1, page + 1)
-        else:
+        elif for_publish:
             numbers = action.split()
             if not all(number.isascii() and number.isdecimal() for number in numbers):
                 print("表示中の番号を入力してください。", file=sys.stderr)
@@ -312,6 +400,8 @@ def review(candidates):
                 print("表示中の番号を入力してください。", file=sys.stderr)
                 continue
             selected.symmetric_difference_update(indices)
+        else:
+            notice = "Web 評価を表示するには v に続けて番号を入力してください。"
     approved = [candidates[index] for index in sorted(selected)]
     if not approved:
         return []
@@ -445,6 +535,9 @@ def main():
         "--tsv", action="store_true", help="絞り込んだ全候補を TSV で表示"
     )
     mode.add_argument(
+        "--review", action="store_true", help="対話で根拠や Web 評価を確認"
+    )
+    mode.add_argument(
         "--publish",
         action="store_true",
         help="レビューで選んだ候補を追記・ビルド・コミット・push",
@@ -453,8 +546,9 @@ def main():
     args = parser.parse_args()
     if not 1 <= args.days <= 365:
         parser.error("--days は 1 から 365 の範囲で指定してください。")
-    if args.publish and not sys.stdin.isatty():
-        parser.error("--publish は対話端末から実行してください。")
+    interactive = args.review or args.publish
+    if interactive and not sys.stdin.isatty():
+        parser.error("--review / --publish は対話端末から実行してください。")
 
     try:
         cutoff = datetime.now(timezone.utc) - timedelta(days=args.days)
@@ -488,12 +582,12 @@ def main():
                     f"{item.target}\t{item.host}\t{source_url(item.added_in[0], latest)}"
                 )
         else:
-            show_overview(candidates, args.days, latest, preview=not args.publish)
-        if args.publish and candidates:
-            approved = review(candidates)
+            show_overview(candidates, args.days, latest, preview=not interactive)
+        if interactive and candidates:
+            approved = review(candidates, for_publish=args.publish)
             if approved:
                 publish(additions_for(approved), latest, args.remote, expected_head)
-            else:
+            elif args.publish:
                 print("追記を中止しました。", file=sys.stderr)
     except (EOFError, KeyboardInterrupt):
         print("\n処理を中止しました。", file=sys.stderr)

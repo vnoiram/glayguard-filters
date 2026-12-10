@@ -1,5 +1,6 @@
 import importlib.util
 import io
+import json
 import shutil
 import subprocess
 import tempfile
@@ -166,6 +167,86 @@ class HostUpdateTest(unittest.TestCase):
                     )
                 else:
                     publish.assert_not_called()
+
+    def test_virustotal_reads_domain_report_and_formats_distinct_scores(self):
+        payload = {
+            "data": {
+                "attributes": {
+                    "last_analysis_stats": {
+                        "malicious": 2,
+                        "suspicious": 1,
+                        "undetected": 65,
+                    },
+                    "last_analysis_date": 0,
+                    "reputation": -3,
+                }
+            }
+        }
+        response = io.BytesIO(json.dumps(payload).encode())
+        response.status = 200
+        with patch.object(update_hosts, "HTTPSConnection") as connect:
+            connection = connect.return_value
+            connection.getresponse.return_value = response
+            report = update_hosts.virustotal_score("ads.example.com", "sample")
+        connect.assert_called_once_with("www.virustotal.com", timeout=15)
+        connection.request.assert_called_once_with(
+            "GET",
+            "/api/v3/domains/ads.example.com",
+            headers={"x-apikey": "sample"},
+        )
+        connection.close.assert_called_once_with()
+        self.assertEqual(
+            report,
+            (
+                "検査内訳  悪性 2 / 要注意 1 / 未検出 65",
+                "コミュニティ評価 -3 / 最終検査 1970-01-01 00:00 UTC",
+            ),
+        )
+
+    def test_virustotal_distinguishes_missing_results_from_rate_limit(self):
+        with patch.object(update_hosts, "HTTPSConnection") as connect:
+            response = connect.return_value.getresponse.return_value
+            response.status = 404
+            self.assertEqual(
+                update_hosts.virustotal_score("ads.example.com", "sample"),
+                ("レポート未登録",),
+            )
+            response.status = 429
+            with self.assertRaisesRegex(RuntimeError, "利用上限"):
+                update_hosts.virustotal_score("ads.example.com", "sample")
+
+    def test_read_only_review_looks_up_only_the_requested_host_once(self):
+        candidate = update_hosts.Candidate(
+            "ads.example.com", ("Ads",), ("Ads",), (), (), 0
+        )
+        with (
+            patch.dict(update_hosts.os.environ, {"VIRUSTOTAL_API_KEY": "sample"}),
+            patch("sys.stderr", new_callable=io.StringIO) as output,
+            patch("builtins.input", side_effect=["v 1", "v 1", "q"]),
+            patch.object(
+                update_hosts, "virustotal_score", return_value=("悪性 2",)
+            ) as lookup,
+        ):
+            self.assertEqual(update_hosts.review([candidate], for_publish=False), [])
+        lookup.assert_called_once_with("ads.example.com", "sample")
+        self.assertIn("VirusTotal  悪性 2", output.getvalue())
+        self.assertNotIn("選択確認", output.getvalue())
+
+    def test_review_shows_report_link_without_key(self):
+        candidate = update_hosts.Candidate(
+            "ads.example.com", ("Ads",), ("Ads",), (), (), 0
+        )
+        with (
+            patch.dict(update_hosts.os.environ, {"VIRUSTOTAL_API_KEY": ""}),
+            patch("sys.stderr", new_callable=io.StringIO) as output,
+            patch("builtins.input", side_effect=["v 1", "q"]),
+            patch.object(update_hosts, "virustotal_score") as lookup,
+        ):
+            update_hosts.review([candidate], for_publish=False)
+        lookup.assert_not_called()
+        self.assertIn(
+            "https://www.virustotal.com/gui/domain/ads.example.com", output.getvalue()
+        )
 
     def test_review_preserves_selection_when_paging(self):
         candidates = [
