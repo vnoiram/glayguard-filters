@@ -41,21 +41,26 @@ https://<owner>.github.io/glayguard-filters/games.txt
 
 リポジトリ直下の `*.txt` をすべて結合し、コメント行と重複ルールを取り除きます。カテゴリを追加・更新したら、再生成してください。
 
-## 最近追加されたホストを取り込む
+## 最近追加されたホストをレビューする
 
 Linux・macOS・WSL など、Python 3.9 以降、Bash、Git 2.31 以降が使える環境で実行してください。
 
 ```sh
-./update-hosts.py                # 直近7日間の候補を確認
-./update-hosts.py --days 3       # 直近3日間の候補を確認
-./update-hosts.py --publish      # 追記 → ビルド → コミット → push
+./update-hosts.py                                  # カテゴリ別の件数と要確認候補を表示
+./update-hosts.py --focus broad                     # 子ホストに影響する候補を確認
+./update-hosts.py --category admalware --publish    # 広告・マルウェアを対話で選んで公開
+./update-hosts.py --days 3 --tsv                    # 全候補をタブ区切りで出力
 ```
 
-公開 DNS リストの現在と指定日数前のスナップショットを比較し、その期間に上流リストへ追加され、現在も掲載されているホストを探します。候補自体への接続は行わず、元リストのカテゴリに従って Ads・Malware を `admalware.txt`、Adult を `porn.txt`、Gambling を `gambling.txt`、Shock を `shock.txt` に振り分けます。結果は「ファイル名・ホスト名・出典」のタブ区切りです。 [ShadowWhisperer/BlockLists（Unlicense）](https://github.com/ShadowWhisperer/BlockLists)
+公開 DNS リストの現在と指定日数前（既定7日）のスナップショットを比較します。Ads・Malware は `admalware.txt`、Adult は `porn.txt`、Gambling は `gambling.txt`、Shock は `shock.txt` の候補になります。掲載カテゴリ、上流の注記、同じルールでブロックされる既存の子ホスト名や子候補の件数を確認できます。分類の根拠は上流リストの掲載情報です。 [ShadowWhisperer/BlockLists（Unlicense）](https://github.com/ShadowWhisperer/BlockLists)
 
-既存の単純なブロックルール（`||example.com^`）でカバー済みのホストや、単純な許可ルール（`@@||example.com^`）と競合する候補は除外します。追記候補から外したいホストは、カテゴリファイルに `# update-hosts-ignore: example.com` と記録できます。
+通常は、複数カテゴリに掲載される候補、子ホストに影響する候補、注記付きの候補を優先し、カテゴリごとに最大3件を表示します。`--category` や `--match` で絞り込み、`--focus` で影響範囲（`broad`）、注記（`annotated`）、複数カテゴリ（`multiple`）に着目できます。`||example.com^` のようなルールは子ホストにも適用されるため、既存の子ルールがある場合、親の採用で対象が広がります。
 
-`--publish` は、追跡済みファイルに変更がなく、現在のブランチが公開先（既定は `origin`、`--remote` で指定可）の同名ブランチと一致している場合に実行できます。ビルド成功後にカテゴリと `all-filters.txt` を同じコミットにまとめます。候補が0件の場合はそのまま終了します。コミット後に push が失敗した場合は、原因を解消して `git push <remote> HEAD:<branch>` を再実行してください。
+既存の単純なブロックルールでカバー済みのホストや、単純な許可ルール（`@@||example.com^`）と競合する候補は除外します。追記候補から外したいホストは、カテゴリファイルに `# update-hosts-ignore: example.com` と記録できます。
+
+`--publish` は候補を10件ずつ表示します。番号を入力して選択・解除し、Enter で次へ、`b` で前へ、`f` で選択内容の確認に進みます。`q` で中止できます。最後に `y` と入力すると、選んだホストを追記し、ビルド、コミット、push まで実行します。
+
+公開時は追跡済みファイルに変更がなく、現在のブランチが公開先（既定は `origin`、`--remote` で指定可）の同名ブランチと一致している必要があります。ビルド成功後にカテゴリと `all-filters.txt` を同じコミットにまとめます。コミット後に push が失敗した場合は、原因を解消して `git push <remote> HEAD:<branch>` を再実行してください。
 
 ## ベースからの変更点
 

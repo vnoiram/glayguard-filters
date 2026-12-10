@@ -1,4 +1,5 @@
 import importlib.util
+import io
 import shutil
 import subprocess
 import tempfile
@@ -78,12 +79,12 @@ class HostUpdateTest(unittest.TestCase):
         ):
             self.assertEqual(
                 update_hosts.source_hosts("Shock", "a" * 40),
-                {"new.example.com", "second.example.com"},
+                {"new.example.com": "Details", "second.example.com": ""},
             )
 
     def test_classifies_recent_additions_and_excludes_duplicates(self):
         (self.repo / "phishing.txt").write_text(
-            "||existing.example.com^\n@@||allowed.example.org^\n"
+            "||existing.example.com^\n||old-child.new.example.com^\n@@||allowed.example.org^\n"
             "# update-hosts-ignore: removed.example.com\n",
             encoding="utf-8",
         )
@@ -92,31 +93,113 @@ class HostUpdateTest(unittest.TestCase):
         )
         snapshots = {
             "Ads": {
-                "old.example.com",
-                "new.example.com",
-                "child.new.example.com",
-                "child.existing.example.com",
-                "example.org",
-                "child.allowed.example.org",
-                "removed.example.com",
+                "old.example.com": "",
+                "new.example.com": "Feed annotation",
+                "child.new.example.com": "",
+                "child.existing.example.com": "",
+                "example.org": "",
+                "child.allowed.example.org": "",
+                "removed.example.com": "",
             },
-            "Malware": {"new.example.com"},
-            "Gambling": {"casino.example.com"},
+            "Malware": {"new.example.com": ""},
+            "Adult": {"new.example.com": ""},
+            "Gambling": {"casino.example.com": ""},
         }
 
         def source_hosts(source, sha):
             if sha == "before":
-                return {"old.example.com"} if source == "Ads" else set()
-            return snapshots.get(source, set())
+                return {
+                    "Ads": {"old.example.com": ""},
+                    "Adult": {"new.example.com": ""},
+                }.get(source, {})
+            return snapshots.get(source, {})
 
         with patch.object(update_hosts, "source_hosts", side_effect=source_hosts):
-            self.assertEqual(
-                update_hosts.classify("before", "latest"),
-                {
-                    "Malware": ["new.example.com"],
-                    "Gambling": ["casino.example.com"],
-                },
+            candidates = update_hosts.classify("before", "latest")
+
+        self.assertEqual(
+            [item.host for item in candidates],
+            [
+                "new.example.com",
+                "child.new.example.com",
+                "casino.example.com",
+            ],
+        )
+        first = candidates[0]
+        self.assertEqual(first.target, "admalware.txt")
+        self.assertEqual(first.added_in, ("Malware", "Ads"))
+        self.assertEqual(first.sources, ("Malware", "Ads", "Adult"))
+        self.assertEqual(first.notes, (("Ads", "Feed annotation"),))
+        self.assertEqual(first.existing_children, ("old-child.new.example.com",))
+        self.assertEqual(first.candidate_children, 1)
+        self.assertTrue(first.category_conflict)
+        self.assertIn(
+            "現在の掲載先 Malware・Ads・Adult", update_hosts.candidate_summary(first)
+        )
+
+    def test_review_publishes_only_confirmed_selection(self):
+        candidate = update_hosts.Candidate(
+            "ads.example.com", ("Ads",), ("Ads",), (), (), 0
+        )
+        other = update_hosts.Candidate(
+            "other.example.com", ("Ads",), ("Ads",), (), (), 0
+        )
+        for answer, expected in (("y", {"Ads": ["other.example.com"]}), ("", {})):
+            with (
+                self.subTest(answer=answer),
+                patch("sys.argv", ["update-hosts.py", "--publish"]),
+                patch("sys.stdin", isatty=lambda: True),
+                patch("sys.stderr", new_callable=io.StringIO) as output,
+                patch("builtins.input", side_effect=["1 2", "1", "f", answer]),
+                patch.object(
+                    update_hosts, "revision", side_effect=["latest", "before"]
+                ),
+                patch.object(update_hosts, "classify", return_value=[candidate, other]),
+                patch.object(update_hosts, "git", return_value="head"),
+                patch.object(update_hosts, "publish") as publish,
+            ):
+                self.assertEqual(update_hosts.main(), 0)
+                self.assertIn("追記するルール 1 件", output.getvalue())
+                if expected:
+                    publish.assert_called_once_with(
+                        expected, "latest", "origin", "head"
+                    )
+                else:
+                    publish.assert_not_called()
+
+    def test_review_preserves_selection_when_paging(self):
+        candidates = [
+            update_hosts.Candidate(
+                f"host{index}.example.com", ("Ads",), ("Ads",), (), (), 0
             )
+            for index in range(11)
+        ]
+        with (
+            patch("sys.stderr", new_callable=io.StringIO) as output,
+            patch("builtins.input", side_effect=["1", "", "11", "b", "f", "y"]),
+        ):
+            self.assertEqual(
+                update_hosts.review(candidates), [candidates[0], candidates[10]]
+            )
+        self.assertIn("1. [x] host0.example.com", output.getvalue())
+        self.assertIn("11. [x] host10.example.com", output.getvalue())
+
+    def test_preview_limits_rows_per_category(self):
+        candidates = [
+            update_hosts.Candidate(
+                f"host{index}.example.com",
+                ("Ads",),
+                ("Ads",),
+                (),
+                (),
+                0,
+            )
+            for index in range(12)
+        ]
+        with patch("sys.stdout", new_callable=io.StringIO) as output:
+            update_hosts.show_overview(candidates, 7, "latest", preview=True)
+        self.assertIn("12 件", output.getvalue())
+        self.assertEqual(output.getvalue().count("→ admalware.txt"), 3)
 
     def test_publish_builds_commits_and_pushes_together(self):
         remote = self.prepare_checkout()

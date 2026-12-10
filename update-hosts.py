@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 from collections import defaultdict
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -24,7 +25,14 @@ SOURCES = {
     "Gambling": "gambling.txt",
     "Shock": "shock.txt",
 }
+CATEGORIES = {
+    "admalware": "広告・マルウェア",
+    "porn": "アダルト",
+    "gambling": "ギャンブル",
+    "shock": "ショック",
+}
 MERGED = "all-filters.txt"
+PAGE_SIZE = 10
 LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
 SIMPLE_RULE = re.compile(r"(@@)?\|\|([^\s]+?)\^")
 IGNORE_PREFIX = "# update-hosts-ignore:"
@@ -86,11 +94,13 @@ def source_url(source, sha):
 
 def source_hosts(source, sha):
     url = f"https://raw.githubusercontent.com/{UPSTREAM}/{sha}/Lists/{source}"
-    hosts = {
-        host
-        for line in download(url).splitlines()
-        if (host := hostname(line.partition("#")[0]))
-    }
+    hosts = {}
+    for line in download(url).splitlines():
+        value, _, comment = line.partition("#")
+        if host := hostname(value):
+            note = "".join(char for char in comment if char.isprintable()).strip()
+            if note or host not in hosts:
+                hosts[host] = note
     if not hosts:
         raise RuntimeError(f"有効なホストを取得できませんでした。{url}")
     return hosts
@@ -122,25 +132,200 @@ def local_rules():
     return blocked, excluded
 
 
+@dataclass(frozen=True)
+class Candidate:
+    host: str
+    sources: tuple[str, ...]
+    added_in: tuple[str, ...]
+    notes: tuple[tuple[str, str], ...]
+    existing_children: tuple[str, ...]
+    candidate_children: int
+
+    @property
+    def target(self):
+        return SOURCES[self.added_in[0]]
+
+    @property
+    def category_conflict(self):
+        return len({SOURCES[source] for source in self.sources}) > 1
+
+
+def index_children(hosts):
+    children = defaultdict(list)
+    for host in sorted(hosts):
+        for parent in suffixes(host.partition(".")[2]):
+            children[parent].append(host)
+    return children
+
+
 def classify(before, latest):
     if before == latest:
-        return {}
+        return []
 
     blocked, excluded = local_rules()
-    # A candidate parent rule would also block the children of an excluded host.
     excluded_parents = {part for host in excluded for part in suffixes(host)}
-    candidates = {}
+    snapshots = {}
+    added_in = defaultdict(list)
     for source in SOURCES:
-        for host in source_hosts(source, latest) - source_hosts(source, before):
-            candidates.setdefault(host, source)
+        current = source_hosts(source, latest)
+        previous = source_hosts(source, before)
+        snapshots[source] = current
+        for host in current.keys() - previous.keys():
+            added_in[host].append(source)
 
-    additions = defaultdict(list)
-    for host in sorted(candidates, key=lambda name: (name.count("."), name)):
-        ancestors = set(suffixes(host))
-        if host in excluded_parents or ancestors & excluded or ancestors & blocked:
+    eligible = {
+        host
+        for host in added_in
+        if host not in excluded_parents
+        and not any(
+            parent in excluded or parent in blocked for parent in suffixes(host)
+        )
+    }
+    existing_children = index_children(blocked)
+    candidate_children = index_children(eligible)
+    candidates = []
+    for host in eligible:
+        sources = tuple(source for source, hosts in snapshots.items() if host in hosts)
+        notes = tuple(
+            (source, snapshots[source][host])
+            for source in sources
+            if snapshots[source][host]
+        )
+        candidates.append(
+            Candidate(
+                host,
+                sources,
+                tuple(added_in[host]),
+                notes,
+                tuple(existing_children[host]),
+                len(candidate_children[host]),
+            )
+        )
+    return sorted(
+        candidates,
+        key=lambda item: (
+            item.target,
+            not item.category_conflict,
+            not (item.existing_children or item.candidate_children),
+            not item.notes,
+            item.host,
+        ),
+    )
+
+
+def candidate_summary(candidate):
+    new_sources = "・".join(candidate.added_in)
+    flags = [f"上流で追加 {new_sources}"]
+    if candidate.sources != candidate.added_in:
+        # Include listings that were already present outside the comparison window.
+        flags.append("現在の掲載先 " + "・".join(candidate.sources))
+    if candidate.category_conflict:
+        flags.append("複数の追記先に該当")
+    if candidate.existing_children or candidate.candidate_children:
+        flags.append(
+            f"子ホストも対象（既存 {len(candidate.existing_children)} / 候補 {candidate.candidate_children}）"
+        )
+    return " | ".join(flags)
+
+
+def show_candidate(candidate, number=None, *, selected=False, output=None):
+    mark = "x" if selected else " "
+    prefix = f"{number:>4}. [{mark}] " if number is not None else "  "
+    print(f"{prefix}{candidate.host} → {candidate.target}", file=output)
+    print(f"      {candidate_summary(candidate)}", file=output)
+    if candidate.existing_children:
+        children = "、".join(candidate.existing_children[:3])
+        more = " ほか" if len(candidate.existing_children) > 3 else ""
+        print(f"      既存の子ルール  {children}{more}", file=output)
+    for source, note in candidate.notes:
+        print(f"      {source} の注記  {note}", file=output)
+
+
+def show_overview(candidates, days, latest, *, preview):
+    output = None if preview else sys.stderr
+    print(f"上流の直近 {days} 日から {len(candidates)} 件", file=output)
+    if not candidates:
+        return
+    for category, label in CATEGORIES.items():
+        group = [item for item in candidates if item.target == f"{category}.txt"]
+        if not group:
             continue
-        additions[candidates[host]].append(host)
-        blocked.add(host)
+        conflict = sum(item.category_conflict for item in group)
+        broad = sum(
+            bool(item.existing_children or item.candidate_children) for item in group
+        )
+        notes = sum(bool(item.notes) for item in group)
+        print(
+            f"  {label} [{category}.txt]  {len(group)} 件"
+            f"（複数カテゴリ {conflict} / 子ホストあり {broad} / 上流の注記あり {notes}）",
+            file=output,
+        )
+        if preview:
+            for item in group[:3]:
+                show_candidate(item)
+    print(
+        f"出典スナップショット  https://github.com/{UPSTREAM}/tree/{latest}/Lists",
+        file=output,
+    )
+    if preview:
+        print("各カテゴリ最大3件を表示。全件は --tsv、対話で選ぶには --publish。")
+
+
+def review(candidates):
+    selected = set()
+    page = 0
+    total_pages = (len(candidates) + PAGE_SIZE - 1) // PAGE_SIZE
+    while True:
+        start = page * PAGE_SIZE
+        end = min(start + PAGE_SIZE, len(candidates))
+        print(
+            f"\n[{page + 1}/{total_pages} ページ] 選択済み {len(selected)} 件",
+            file=sys.stderr,
+        )
+        for index in range(start, end):
+            show_candidate(
+                candidates[index],
+                index + 1,
+                selected=index in selected,
+                output=sys.stderr,
+            )
+        print(
+            "番号を空白で区切って選択・解除 / Enter 次へ / b 前へ / f 選択確認 / q 中止",
+            file=sys.stderr,
+        )
+        action = input().strip().lower()
+        if action == "q":
+            return []
+        if action == "f":
+            break
+        if action == "b":
+            page = max(0, page - 1)
+        elif not action:
+            page = min(total_pages - 1, page + 1)
+        else:
+            numbers = action.split()
+            if not all(number.isascii() and number.isdecimal() for number in numbers):
+                print("表示中の番号を入力してください。", file=sys.stderr)
+                continue
+            indices = {int(number) - 1 for number in numbers}
+            if not all(start <= index < end for index in indices):
+                print("表示中の番号を入力してください。", file=sys.stderr)
+                continue
+            selected.symmetric_difference_update(indices)
+    approved = [candidates[index] for index in sorted(selected)]
+    if not approved:
+        return []
+    print(f"\n追記するルール {len(approved)} 件", file=sys.stderr)
+    for item in approved:
+        print(f"  {item.target}  ||{item.host}^", file=sys.stderr)
+    print("上記を追記して build → commit → push しますか？ [y/N]", file=sys.stderr)
+    return approved if input().strip().lower() == "y" else []
+
+
+def additions_for(candidates):
+    additions = defaultdict(list)
+    for item in candidates:
+        additions[item.added_in[0]].append(item.host)
     return dict(additions)
 
 
@@ -244,19 +429,32 @@ def publish(additions, latest, remote, expected_head):
 
 def main():
     parser = argparse.ArgumentParser(
-        description="公開 DNS リストの最近の追加ホストを調べ、カテゴリ別に表示します。",
-        epilog="例  ./update-hosts.py --days 3  /  ./update-hosts.py --publish",
+        description="最近のホスト候補の根拠と影響範囲を確認して選びます。",
+        epilog="例  ./update-hosts.py --category gambling --publish",
     )
     parser.add_argument("--days", type=int, default=7, help="比較する日数（既定 7）")
+    parser.add_argument("--category", choices=CATEGORIES, help="確認するカテゴリ")
+    parser.add_argument("--match", metavar="TEXT", help="ホスト名を部分一致で絞る")
     parser.add_argument(
+        "--focus",
+        choices=("broad", "annotated", "multiple"),
+        help="子ホストあり・注記あり・複数カテゴリの候補に絞る",
+    )
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
+        "--tsv", action="store_true", help="絞り込んだ全候補を TSV で表示"
+    )
+    mode.add_argument(
         "--publish",
         action="store_true",
-        help="追記、ビルド、コミット、現在のブランチへの push を実行",
+        help="レビューで選んだ候補を追記・ビルド・コミット・push",
     )
     parser.add_argument("--remote", default="origin", help="push 先（既定 origin）")
     args = parser.parse_args()
     if not 1 <= args.days <= 365:
         parser.error("--days は 1 から 365 の範囲で指定してください。")
+    if args.publish and not sys.stdin.isatty():
+        parser.error("--publish は対話端末から実行してください。")
 
     try:
         cutoff = datetime.now(timezone.utc) - timedelta(days=args.days)
@@ -265,15 +463,41 @@ def main():
         expected_head = (
             git("rev-parse", "HEAD", capture=True).strip() if args.publish else None
         )
-        additions = classify(before, latest)
-        for source, hosts in additions.items():
-            for host in hosts:
-                print(f"{SOURCES[source]}\t{host}\t{source_url(source, latest)}")
-        count = sum(map(len, additions.values()))
-        print(f"候補 {count} 件（直近 {args.days} 日の上流差分）", file=sys.stderr)
-        if args.publish and additions:
-            sys.stdout.flush()
-            publish(additions, latest, args.remote, expected_head)
+        candidates = classify(before, latest)
+        if args.category:
+            candidates = [
+                item for item in candidates if item.target == f"{args.category}.txt"
+            ]
+        if args.match:
+            candidates = [
+                item for item in candidates if args.match.lower() in item.host
+            ]
+        if args.focus == "broad":
+            candidates = [
+                item
+                for item in candidates
+                if item.existing_children or item.candidate_children
+            ]
+        elif args.focus == "annotated":
+            candidates = [item for item in candidates if item.notes]
+        elif args.focus == "multiple":
+            candidates = [item for item in candidates if item.category_conflict]
+        if args.tsv:
+            for item in candidates:
+                print(
+                    f"{item.target}\t{item.host}\t{source_url(item.added_in[0], latest)}"
+                )
+        else:
+            show_overview(candidates, args.days, latest, preview=not args.publish)
+        if args.publish and candidates:
+            approved = review(candidates)
+            if approved:
+                publish(additions_for(approved), latest, args.remote, expected_head)
+            else:
+                print("追記を中止しました。", file=sys.stderr)
+    except (EOFError, KeyboardInterrupt):
+        print("\n処理を中止しました。", file=sys.stderr)
+        return 130
     except (RuntimeError, OSError, ValueError, subprocess.CalledProcessError) as error:
         print(f"エラー  {error}", file=sys.stderr)
         return 1
