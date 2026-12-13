@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 PROJECT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location(
@@ -179,27 +179,44 @@ class HostUpdateTest(unittest.TestCase):
                     },
                     "last_analysis_date": 0,
                     "reputation": -3,
+                    "total_votes": {"malicious": 3, "harmless": 1},
                 }
             }
         }
         response = io.BytesIO(json.dumps(payload).encode())
         response.status = 200
+        comments = io.BytesIO(b'{"data":[]}')
+        comments.status = 200
         with patch.object(update_hosts, "HTTPSConnection") as connect:
             connection = connect.return_value
-            connection.getresponse.return_value = response
+            connection.getresponse.side_effect = [response, comments]
             report = update_hosts.virustotal_score("ads.example.com", "sample")
-        connect.assert_called_once_with("www.virustotal.com", timeout=15)
-        connection.request.assert_called_once_with(
-            "GET",
-            "/api/v3/domains/ads.example.com",
-            headers={"x-apikey": "sample"},
+        self.assertEqual(
+            connect.call_args_list, [call("www.virustotal.com", timeout=15)] * 2
         )
-        connection.close.assert_called_once_with()
+        self.assertEqual(
+            connection.request.call_args_list,
+            [
+                call(
+                    "GET",
+                    "/api/v3/domains/ads.example.com",
+                    headers={"x-apikey": "sample"},
+                ),
+                call(
+                    "GET",
+                    "/api/v3/domains/ads.example.com/comments?limit=10&relationships=author",
+                    headers={"x-apikey": "sample"},
+                ),
+            ],
+        )
+        self.assertEqual(connection.close.call_count, 2)
         self.assertEqual(
             report,
             (
                 "検査内訳  悪性 2 / 要注意 1 / 未検出 65",
                 "コミュニティ評価 -3 / 最終検査 1970-01-01 00:00 UTC",
+                "コミュニティ投票  悪性票 3 / 無害票 1",
+                "詐欺関連語への言及  0 / 0 コメント",
             ),
         )
 
@@ -214,6 +231,55 @@ class HostUpdateTest(unittest.TestCase):
             response.status = 429
             with self.assertRaisesRegex(RuntimeError, "利用上限"):
                 update_hosts.virustotal_score("ads.example.com", "sample")
+
+    def test_comment_summary_counts_mentions_and_deduplicates_known_accounts(self):
+        author = {"author": {"data": {"id": "reviewer"}}}
+        payload = {
+            "data": [
+                {
+                    "attributes": {"text": "This looks like a scam."},
+                    "relationships": author,
+                },
+                {"attributes": {"text": "詐欺サイトの疑い"}, "id": "comment-2"},
+                {"attributes": {"text": "Not phishing"}, "id": "comment-3"},
+                {"attributes": {"text": "Phishing mentioned"}, "id": "comment-4"},
+                {"attributes": {"text": "Unrelated https://scam.example.com/test"}},
+            ],
+            "links": {"next": "https://www.virustotal.com/example"},
+        }
+        with patch.object(
+            update_hosts,
+            "virustotal_get",
+            side_effect=[
+                {"data": {"id": "reviewer"}},
+                None,
+            ],
+        ) as get:
+            summary = update_hosts.comment_summary(payload, "sample")
+        self.assertEqual(
+            get.call_args_list,
+            [
+                call("/api/v3/comments/comment-2/relationships/author", "sample"),
+                call("/api/v3/comments/comment-3/relationships/author", "sample"),
+            ],
+        )
+        self.assertEqual(
+            summary,
+            "詐欺関連語への言及  4 / 5 コメント（続きあり）"
+            " / 確認できた投稿アカウント 1 / 投稿者不明 2 コメント",
+        )
+
+    def test_comment_rate_limit_keeps_vote_summary(self):
+        replies = [
+            {"data": {"attributes": {"total_votes": {"malicious": 3}}}},
+            RuntimeError("API の利用上限に達しました。"),
+        ]
+        with patch.object(update_hosts, "virustotal_get", side_effect=replies):
+            report = update_hosts.virustotal_score("ads.example.com", "sample")
+        self.assertIn("コミュニティ投票  悪性票 3 / 無害票 不明", report)
+        self.assertIn(
+            "公開コメントを取得できませんでした。API の利用上限に達しました。", report
+        )
 
     def test_read_only_review_looks_up_only_the_requested_host_once(self):
         candidate = update_hosts.Candidate(
@@ -246,6 +312,9 @@ class HostUpdateTest(unittest.TestCase):
         lookup.assert_not_called()
         self.assertIn(
             "https://www.virustotal.com/gui/domain/ads.example.com", output.getvalue()
+        )
+        self.assertIn(
+            "https://www.google.com/search?q=%22ads.example.com%22", output.getvalue()
         )
 
     def test_review_preserves_selection_when_paging(self):

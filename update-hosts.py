@@ -15,7 +15,7 @@ from datetime import datetime, timedelta, timezone
 from http.client import HTTPException, HTTPSConnection
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parent
@@ -36,6 +36,13 @@ CATEGORIES = {
 MERGED = "all-filters.txt"
 PAGE_SIZE = 10
 VIRUSTOTAL_HOST = "www.virustotal.com"
+SCAM_TERMS = re.compile(
+    r"(?<![a-z0-9])(?:scams?|scammers?|scamming|frauds?|fraudulent|phish(?:ing)?)(?![a-z0-9])"
+    r"|詐欺|フィッシング",
+    re.IGNORECASE,
+)
+COMMENT_LIMIT = 10
+AUTHOR_LOOKUP_LIMIT = 2
 LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
 SIMPLE_RULE = re.compile(r"(@@)?\|\|([^\s]+?)\^")
 IGNORE_PREFIX = "# update-hosts-ignore:"
@@ -276,15 +283,13 @@ def show_overview(candidates, days, latest, *, preview):
         print("各カテゴリ最大3件を表示。全件は --tsv、Web 評価を調べるには --review。")
 
 
-def virustotal_score(host, api_key):
+def virustotal_get(path, api_key):
     connection = HTTPSConnection(VIRUSTOTAL_HOST, timeout=15)
     try:
-        connection.request(
-            "GET", f"/api/v3/domains/{host}", headers={"x-apikey": api_key}
-        )
+        connection.request("GET", path, headers={"x-apikey": api_key})
         response = connection.getresponse()
         if response.status == 404:
-            return ("レポート未登録",)
+            return None
         if response.status == 429:
             raise RuntimeError("API の利用上限に達しました。")
         if response.status in (401, 403):
@@ -293,13 +298,27 @@ def virustotal_score(host, api_key):
             raise RuntimeError(
                 f"レポートを取得できませんでした（HTTP {response.status}）。"
             )
-        attributes = json.load(response)["data"]["attributes"]
-        if not isinstance(attributes, dict):
-            raise TypeError("invalid domain attributes")
+        payload = json.load(response)
+        if not isinstance(payload, dict):
+            raise TypeError("invalid response object")
+        return payload
     except (OSError, HTTPException, ValueError, TypeError, KeyError) as error:
         raise RuntimeError("レポートの通信または読み取りに失敗しました。") from error
     finally:
         connection.close()
+
+
+def virustotal_score(host, api_key):
+    path = f"/api/v3/domains/{host}"
+    report = virustotal_get(path, api_key)
+    if report is None:
+        return ("レポート未登録",)
+    try:
+        attributes = report["data"]["attributes"]
+        if not isinstance(attributes, dict):
+            raise TypeError("invalid domain attributes")
+    except (KeyError, TypeError) as error:
+        raise RuntimeError("レポートを読み取れませんでした。") from error
 
     stats = attributes.get("last_analysis_stats")
     stats = stats if isinstance(stats, dict) else {}
@@ -323,10 +342,74 @@ def virustotal_score(host, api_key):
         analysed = "不明"
     reputation = attributes.get("reputation")
     score = f"{reputation:+d}" if type(reputation) is int else "不明"
+    votes = attributes.get("total_votes")
+    votes = votes if isinstance(votes, dict) else {}
+    counts = [
+        f"{label} {value if type(value) is int and value >= 0 else '不明'}"
+        for label, value in (
+            ("悪性票", votes.get("malicious")),
+            ("無害票", votes.get("harmless")),
+        )
+    ]
+    query = urlencode({"limit": COMMENT_LIMIT, "relationships": "author"})
+    try:
+        comments = virustotal_get(f"{path}/comments?{query}", api_key)
+        summary = comment_summary(comments, api_key)
+    except RuntimeError as error:
+        summary = f"公開コメントを取得できませんでした。{error}"
     return (
         "検査内訳  " + (" / ".join(results) if results else "報告なし"),
         f"コミュニティ評価 {score} / 最終検査 {analysed}",
+        "コミュニティ投票  " + " / ".join(counts),
+        summary,
     )
+
+
+def comment_summary(payload, api_key):
+    if payload is None or not isinstance(comments := payload.get("data"), list):
+        return "公開コメントの件数は不明"
+    matches = 0
+    authors = set()
+    unknown_authors = 0
+    author_budget = AUTHOR_LOOKUP_LIMIT
+    for comment in comments:
+        try:
+            body = comment["attributes"]["text"]
+        except (KeyError, TypeError):
+            return "公開コメントの件数は不明"
+        if not isinstance(body, str):
+            return "公開コメントの件数は不明"
+        body = re.sub(r"https?://\S+", "", body, flags=re.IGNORECASE)
+        if not SCAM_TERMS.search(body):
+            continue
+        matches += 1
+        try:
+            author = comment["relationships"]["author"]["data"]["id"]
+        except (KeyError, TypeError):
+            author = None
+        comment_id = comment.get("id")
+        if not author and author_budget and isinstance(comment_id, str) and comment_id:
+            author_budget -= 1
+            path = f"/api/v3/comments/{quote(comment_id, safe='')}/relationships/author"
+            try:
+                result = virustotal_get(path, api_key)
+                author = result["data"]["id"] if result else None
+            except RuntimeError:
+                author_budget = 0
+            except (KeyError, TypeError):
+                pass
+        if isinstance(author, str) and author:
+            authors.add(author)
+        else:
+            unknown_authors += 1
+    links = payload.get("links") or {}
+    scope = "（続きあり）" if isinstance(links, dict) and links.get("next") else ""
+    summary = f"詐欺関連語への言及  {matches} / {len(comments)} コメント{scope}"
+    if matches:
+        summary += f" / 確認できた投稿アカウント {len(authors)}"
+    if unknown_authors:
+        summary += f" / 投稿者不明 {unknown_authors} コメント"
+    return summary
 
 
 def review(candidates, *, for_publish=True):
@@ -356,7 +439,12 @@ def review(candidates, *, for_publish=True):
                 for line in scores.get(host, ()):
                     print(f"      VirusTotal  {line}", file=sys.stderr)
                 print(
-                    f"      https://{VIRUSTOTAL_HOST}/gui/domain/{host}",
+                    f"      VirusTotal 公開レポート  https://{VIRUSTOTAL_HOST}/gui/domain/{host}",
+                    file=sys.stderr,
+                )
+                query = urlencode({"q": f'"{host}" (scam OR 詐欺 OR フィッシング)'})
+                print(
+                    f"      Web の評判を検索  https://www.google.com/search?{query}",
                     file=sys.stderr,
                 )
         if notice:
